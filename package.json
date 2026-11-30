@@ -1,0 +1,16 @@
+{
+  "name": "pizza-hub-rabbi-server",
+  "version": "1.0.0",
+  "description": "This is a project of pizza hub where vendor can create stole and customer can order pizza from his home. This application is make by Rabbi Islam. A student of PH14",
+  "author": "Rabbi Islam",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "test": "Hello Pizza"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "nodemon": "^3.1.14"
+  }
+}
