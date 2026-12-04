@@ -56,6 +56,10 @@ app.get("/all-menuItems", async (req, res) => {
     filter.category = selectedCategory
   }
 
+  // only approved and active data show
+  filter.status = "approved";
+  filter.active = true;
+
   const result = await menuItems
     .find(filter)
     .limit(limitNum)
@@ -95,6 +99,7 @@ app.get("/menuItems", async (req, res) => {
       filter.active = false;
     } else {
       filter.status = status;
+      filter.active = true;
     }
   }
   console.log(filter);
