@@ -28,9 +28,37 @@ export async function connectToMongoDB() {
 
 const connectedClient = await connectToMongoDB();
 const db = connectedClient.db("pizza-hub");
+const menuItems = db.collection("menuItems");
 
 app.get("/", (req, res) => {
-  res.send("welcome to pizza hub server......")
+  res.send("welcome to pizza hub server......");
+});
+
+/*========= api for vendor ========*/
+
+app.post("/menuItems", async (req, res) => {
+  const data = await req.body;
+  const result = await menuItems.insertOne(data);
+  res.send(result);
+});
+
+app.get("/menuItems", async (req, res) => {
+const {status, query} = req.query;
+
+  const filter = {};
+
+  if (query) {
+    filter.itemName = {
+      $regex: query,
+      $options: "i",
+    };
+  }
+
+  if(status){
+    filter.status = status;
+  }
+  const result = await menuItems.find(filter).toArray();
+  res.send(result);
 });
 
 app.listen(port, () => {
