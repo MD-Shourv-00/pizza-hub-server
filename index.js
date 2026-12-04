@@ -1,7 +1,7 @@
 import express from "express";
 import cors from "cors";
 import "dotenv/config";
-import { MongoClient } from "mongodb";
+import { MongoClient, ObjectId } from "mongodb";
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -34,6 +34,16 @@ app.get("/", (req, res) => {
   res.send("welcome to pizza hub server......");
 });
 
+/*========= common api ============*/
+app.get("/menuItems/:id", async (req, res) => {
+  const id = req.params.id;
+
+  const result = await menuItems.findOne({
+    _id: new ObjectId(id),
+  });
+  res.send(result);
+});
+
 /*========= api for vendor ========*/
 
 app.post("/menuItems", async (req, res) => {
@@ -43,7 +53,7 @@ app.post("/menuItems", async (req, res) => {
 });
 
 app.get("/menuItems", async (req, res) => {
-const {status, query} = req.query;
+  const { status, query } = req.query;
 
   const filter = {};
 
@@ -53,11 +63,68 @@ const {status, query} = req.query;
       $options: "i",
     };
   }
-
-  if(status){
-    filter.status = status;
+  if (status !== "all") {
+    if (status === "inactive") {
+      filter.active = false;
+    } else {
+      filter.status = status;
+    }
   }
+  console.log(filter);
   const result = await menuItems.find(filter).toArray();
+  res.send(result);
+});
+
+// patch for menu item available or not
+app.patch("/menuItems", async (req, res) => {
+  const { id, isActive } = req.body;
+
+  const query = {
+    _id: new ObjectId(id),
+  };
+
+  const updatedData = {
+    $set: {
+      active: isActive,
+    },
+  };
+  const result = await menuItems.updateOne(
+    query,
+    updatedData,
+    { upsert: true },
+  );
+
+  res.send(result);
+});
+
+// delete menu Item (access: vendor + admin)
+app.delete("/menuItems", async (req, res) => {
+  const { id, vendorEmail } = req.query;
+
+  const query = {
+    _id: new ObjectId(id),
+    vendorEmail,
+  };
+  const result = await menuItems.deleteOne(query);
+
+  res.send(result);
+});
+
+// patch for update some value of menu Item by vendor
+app.patch("/updateMenuItems", async (req, res) => {
+  const { id } = req.query;
+  const updatedData = req.body;
+
+  const query = {
+    _id: new ObjectId(id),
+  };
+
+  const result = await menuItems.updateOne(query, {
+    $set: {
+      ...updatedData,
+    },
+  });
+
   res.send(result);
 });
 
