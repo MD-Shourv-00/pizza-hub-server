@@ -44,6 +44,32 @@ app.get("/menuItems/:id", async (req, res) => {
   res.send(result);
 });
 
+// all menu item api
+app.get("/all-menuItems", async (req, res) => {
+
+  const { selectedCategory, limit } = req.query;
+
+  const limitNum = Number(limit)
+  const filter = {};
+
+  if(selectedCategory !== 'null'){
+    filter.category = selectedCategory
+  }
+
+  const result = await menuItems
+    .find(filter)
+    .limit(limitNum)
+    .toArray();
+
+  res.send(result);
+});
+
+
+
+
+
+
+
 /*========= api for vendor ========*/
 
 app.post("/menuItems", async (req, res) => {
@@ -52,6 +78,7 @@ app.post("/menuItems", async (req, res) => {
   res.send(result);
 });
 
+// get menuItems for all.
 app.get("/menuItems", async (req, res) => {
   const { status, query } = req.query;
 
@@ -75,7 +102,7 @@ app.get("/menuItems", async (req, res) => {
   res.send(result);
 });
 
-// patch for menu item available or not
+// patch for menu item available or not 
 app.patch("/menuItems", async (req, res) => {
   const { id, isActive } = req.body;
 
@@ -127,6 +154,28 @@ app.patch("/updateMenuItems", async (req, res) => {
 
   res.send(result);
 });
+
+/*========== api for admin ==========*/
+app.patch("/menuItemsUpdateStatus", async (req, res) => {
+  const { nextStatus } = req.body;
+
+  const query = {
+    _id: new ObjectId(req.query.id),
+  };
+
+  const updatedData = {
+    $set: {
+      status: nextStatus,
+    },
+  };
+  const result = await menuItems.updateOne(
+    query,
+    updatedData,
+    { upsert: true },
+  );
+
+  res.send(result);
+}); 
 
 app.listen(port, () => {
   console.log(`Example app listening on port ${port}`);
