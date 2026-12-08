@@ -1,4 +1,4 @@
-import express from "express";
+import express, { application } from "express";
 import cors from "cors";
 import "dotenv/config";
 import { MongoClient, ObjectId } from "mongodb";
@@ -29,6 +29,7 @@ export async function connectToMongoDB() {
 const connectedClient = await connectToMongoDB();
 const db = connectedClient.db("pizza-hub");
 const menuItems = db.collection("menuItems");
+const orders = db.collection("orders");
 
 app.get("/", (req, res) => {
   res.send("welcome to pizza hub server......");
@@ -44,16 +45,24 @@ app.get("/menuItems/:id", async (req, res) => {
   res.send(result);
 });
 
+//orderCreat api
+app.post("/orderItems", async (req, res) => {
+  const orderData = req.body;
+
+  const result = await orders.insertOne(orderData);
+
+  res.send(result);
+});
+
 // all menu item api
 app.get("/all-menuItems", async (req, res) => {
-
   const { selectedCategory, limit } = req.query;
 
-  const limitNum = Number(limit)
+  const limitNum = Number(limit);
   const filter = {};
 
-  if(selectedCategory !== 'null'){
-    filter.category = selectedCategory
+  if (selectedCategory !== "null") {
+    filter.category = selectedCategory;
   }
 
   // only approved and active data show
@@ -68,11 +77,23 @@ app.get("/all-menuItems", async (req, res) => {
   res.send(result);
 });
 
+//update order status
+app.patch("/orderItemsNewStatus", async (req, res) => {
+  const { orderId } = req.query;
+  const updatedOrder = req.body;
 
 
+  const result = await orders.updateOne(
+    { _id: new ObjectId(orderId) },
+    {
+      $set: {
+        status: updatedOrder.newStatus,
+      },
+    },
+  );
 
-
-
+  res.send(result);
+});
 
 /*========= api for vendor ========*/
 
@@ -102,12 +123,11 @@ app.get("/menuItems", async (req, res) => {
       filter.active = true;
     }
   }
-  console.log(filter);
   const result = await menuItems.find(filter).toArray();
   res.send(result);
 });
 
-// patch for menu item available or not 
+// patch for menu item available or not
 app.patch("/menuItems", async (req, res) => {
   const { id, isActive } = req.body;
 
@@ -180,7 +200,24 @@ app.patch("/menuItemsUpdateStatus", async (req, res) => {
   );
 
   res.send(result);
-}); 
+});
+
+/*========== api for customer ==========*/
+app.get("/orderItems", async (req, res) => {
+  const { status, customerId } = req.query;
+
+  const filter = {};
+
+  if (customerId) {
+    filter._id = new ObjectId(customerId);
+  }
+  if (status !== "all") {
+    filter.status = status;
+  }
+
+  const result = await orders.find(filter).toArray();
+  res.send(result);
+});
 
 app.listen(port, () => {
   console.log(`Example app listening on port ${port}`);
