@@ -30,6 +30,7 @@ const connectedClient = await connectToMongoDB();
 const db = connectedClient.db("pizza-hub");
 const menuItems = db.collection("menuItems");
 const orders = db.collection("orders");
+const users = db.collection("user");
 
 app.get("/", (req, res) => {
   res.send("welcome to pizza hub server......");
@@ -81,7 +82,6 @@ app.get("/all-menuItems", async (req, res) => {
 app.patch("/orderItemsNewStatus", async (req, res) => {
   const { orderId } = req.query;
   const updatedOrder = req.body;
-
 
   const result = await orders.updateOne(
     { _id: new ObjectId(orderId) },
@@ -201,6 +201,51 @@ app.patch("/menuItemsUpdateStatus", async (req, res) => {
 
   res.send(result);
 });
+
+// get all user of pizza-hub
+app.get("/all-user", async (req, res) => {
+  const { role, q } = req.query;
+
+  const filter = {};
+
+  if (role) {
+    filter.role = role;
+  }
+  if (q) {
+    filter.$or = [
+      {
+        name: { $regex: q, $options: "i" },
+      },
+      {
+        email: { $regex: q, $options: "i" },
+      },
+    ];
+  }
+  const result = await users.find(filter).toArray();
+  res.send(result);
+});
+
+//update users field
+app.patch("/update-user", async (req, res) => {
+  const { id } = req.query;
+  const { updatedField } = req.body;
+
+  const result = await users.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: updatedField },
+  );
+
+  res.send(result);
+});
+
+// delete account
+app.delete("/delete-user", async (req, res) => {
+  const { id} = req.query;
+
+  const result = await users.deleteOne({_id: new ObjectId(id)});
+
+  res.send(result);
+})
 
 /*========== api for customer ==========*/
 app.get("/orderItems", async (req, res) => {
