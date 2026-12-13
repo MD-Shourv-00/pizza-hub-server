@@ -2,11 +2,13 @@ import express, { application } from "express";
 import cors from "cors";
 import "dotenv/config";
 import { MongoClient, ObjectId } from "mongodb";
+import Stripe from "stripe";
 
 const app = express();
 const port = process.env.PORT || 5000;
 
 //stripe
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
 //middleware
 app.use(express.json());
@@ -31,6 +33,7 @@ const db = connectedClient.db("pizza-hub");
 const menuItems = db.collection("menuItems");
 const orders = db.collection("orders");
 const users = db.collection("user");
+const payment = db.collection("payment");
 
 app.get("/", (req, res) => {
   res.send("welcome to pizza hub server......");
@@ -95,6 +98,86 @@ app.patch("/orderItemsNewStatus", async (req, res) => {
   res.send(result);
 });
 
+//payment collection
+app.post("/payment/checkout-verify", async (req, res) => {
+  const { session_id } = req.body;
+
+  if (!session_id) {
+    res.send({
+      status: "sorry!",
+      message: "You have no session Id",
+    });
+    return;
+  }
+
+  const {
+    status,
+    customer_details,
+    customer_email,
+    payment_status,
+    metadata,
+    payment_intent,
+  } = await stripe.checkout.sessions.retrieve(session_id, {
+    expand: ["line_items", "payment_intent"],
+  });
+
+  if (status === "complete" && payment_status === "paid") {
+    const checkPaymentCollection = await payment.findOne({
+      session_id,
+    });
+    if (checkPaymentCollection) {
+      res.send({ message: "You are a premium persion" });
+      return;
+    }
+
+    const paymentData = {
+      session_id,
+      status,
+      customer_details,
+      vendorEmail: customer_email,
+      payment_status,
+      vendorId: metadata.vendorId,
+      payment_intent,
+    };
+
+    const result = await payment.insertOne(paymentData);
+
+    // update vendor subscription field
+    const query = { _id: new ObjectId(metadata.vendorId) };
+
+    const updatedField = {
+      $set: {
+        subscription: "premium",
+      },
+    };
+
+    const updatedResult = await users.updateOne(
+      query,
+      updatedField,
+    );
+
+    res.send({ success: true, result, updatedResult });
+    return;
+  }
+
+  res.send({
+    success: false,
+    message: "Payment varification failed",
+  });
+});
+
+// get subscription field for vendor
+app.get("/vendor/sub-and-block", async (req, res) => {
+  const { vendorId } = req.query;
+
+  const result = await users.findOne(
+    { _id: new ObjectId(vendorId) },
+    { projection: { subscription: 1, isBlocked: 1 } },
+  );
+
+  res.send(result);
+});
+
 /*========= api for vendor ========*/
 
 app.post("/menuItems", async (req, res) => {
@@ -105,9 +188,13 @@ app.post("/menuItems", async (req, res) => {
 
 // get menuItems for all.
 app.get("/menuItems", async (req, res) => {
-  const { status, query } = req.query;
+  const { status, query, vendorId } = req.query;
 
   const filter = {};
+
+  if(vendorId){
+    filter.vendorId = vendorId;
+  }
 
   if (query) {
     filter.itemName = {
@@ -124,6 +211,18 @@ app.get("/menuItems", async (req, res) => {
     }
   }
   const result = await menuItems.find(filter).toArray();
+  res.send(result);
+});
+
+app.get("/count-my-menuItems", async (req, res) => {
+  const { vendorId } = req.query;
+
+  console.log(vendorId);
+
+  const result = await menuItems.countDocuments({
+    vendorId,
+  });
+
   res.send(result);
 });
 
@@ -240,12 +339,14 @@ app.patch("/update-user", async (req, res) => {
 
 // delete account
 app.delete("/delete-user", async (req, res) => {
-  const { id} = req.query;
+  const { id } = req.query;
 
-  const result = await users.deleteOne({_id: new ObjectId(id)});
+  const result = await users.deleteOne({
+    _id: new ObjectId(id),
+  });
 
   res.send(result);
-})
+});
 
 /*========== api for customer ==========*/
 app.get("/orderItems", async (req, res) => {
