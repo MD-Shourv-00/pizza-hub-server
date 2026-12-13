@@ -192,7 +192,7 @@ app.get("/menuItems", async (req, res) => {
 
   const filter = {};
 
-  if(vendorId){
+  if (vendorId) {
     filter.vendorId = vendorId;
   }
 
@@ -279,6 +279,66 @@ app.patch("/updateMenuItems", async (req, res) => {
   res.send(result);
 });
 
+// overview data for vendor dashboard
+app.get("/vendor-overview", async (req, res) => {
+  const { vendorId } = req.query;
+
+  if (!vendorId || !ObjectId.isValid(vendorId)) {
+    res.send({ message: "vendorId is required" });
+    return;
+  }
+
+  // vendor subscription (free / premium)
+  const vendor = await users.findOne(
+    { _id: new ObjectId(vendorId) },
+    { projection: { subscription: 1 } },
+  );
+
+  // menu item counts
+  const totalItems = await menuItems.countDocuments({
+    vendorId,
+  });
+  const activeItems = await menuItems.countDocuments({
+    vendorId,
+    active: true,
+  });
+
+  // order counts
+  const pendingOrders = await orders.countDocuments({
+    vendorId,
+    status: "pending",
+  });
+  const acceptedOrders = await orders.countDocuments({
+    vendorId,
+    status: "accepted",
+  });
+
+  // today's pending + accepted orders (need attention), newest first
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+
+  const todayOrders = await orders
+    .find({
+      vendorId,
+      status: { $in: ["pending", "accepted"] },
+      createdAt: { $gte: startOfToday },
+    })
+    .sort({ createdAt: -1 })
+    .limit(10)
+    .toArray();
+
+  res.send({
+    subscription: vendor?.subscription || "free",
+    stats: {
+      totalItems,
+      activeItems,
+      pendingOrders,
+      acceptedOrders,
+    },
+    todayOrders,
+  });
+});
+
 /*========== api for admin ==========*/
 app.patch("/menuItemsUpdateStatus", async (req, res) => {
   const { nextStatus } = req.body;
@@ -324,6 +384,147 @@ app.get("/all-user", async (req, res) => {
   res.send(result);
 });
 
+// map a mongo payment doc to the transaction shape used by admin dashboard
+function mapTransaction(doc) {
+  const intent = doc.payment_intent || {};
+  const presentment = intent.presentment_details;
+
+  // prefer bdt presentment amount, fallback to original stripe amount
+  const amountMinor =
+    presentment?.presentment_amount ?? intent.amount ?? 0;
+  const currency = (
+    presentment?.presentment_currency ??
+    intent.currency ??
+    "usd"
+  ).toUpperCase();
+
+  // stripe checkout payment_status -> dashboard PaymentStatus
+  let status = "pending";
+  if (doc.payment_status === "paid") {
+    status = "paid";
+  } else if (doc.payment_status === "refunded") {
+    status = "refunded";
+  } else if (intent.status === "canceled") {
+    status = "failed";
+  }
+
+  return {
+    _id: String(doc._id),
+    vendorId: doc.vendorId,
+    vendorName: doc.customer_details?.name,
+    vendorEmail:
+      doc.vendorEmail || doc.customer_details?.email,
+    plan: doc.plan || "pro",
+    amount: amountMinor / 100,
+    currency,
+    stripeSessionId: doc.session_id,
+    status,
+    createdAt: intent.created
+      ? new Date(intent.created * 1000).toISOString()
+      : new Date(doc._id.getTimestamp()).toISOString(),
+  };
+}
+
+// get all transactions (payment records) for admin dashboard
+app.get("/all-transactions", async (req, res) => {
+  const { status, plan, from, to } = req.query;
+
+  const filter = {};
+
+  if (status && status !== "all") {
+    if (status === "paid") {
+      filter.payment_status = "paid";
+    } else if (status === "refunded") {
+      filter.payment_status = "refunded";
+    } else if (status === "failed") {
+      filter["payment_intent.status"] = "canceled";
+    } else {
+      // pending = anything not paid yet
+      filter.payment_status = { $ne: "paid" };
+    }
+  }
+
+  if (plan && plan !== "all") {
+    if (plan === "pro") {
+      // old payment docs have no plan field, they are pro by default
+      filter.$or = [
+        { plan: "pro" },
+        { plan: { $exists: false } },
+      ];
+    } else {
+      filter.plan = plan;
+    }
+  }
+
+  if (from || to) {
+    const range = {};
+    if (from)
+      range.$gte = Math.floor(
+        new Date(from).setUTCHours(0, 0, 0, 0) / 1000,
+      );
+    if (to)
+      range.$lte = Math.floor(
+        new Date(to).setUTCHours(23, 59, 59, 999) / 1000,
+      );
+    filter["payment_intent.created"] = range;
+  }
+
+  const result = await payment.find(filter).toArray();
+  const transactions = result.map(mapTransaction);
+
+  // total paid revenue of whole platform (filters ignored)
+  const paidDocs = await payment
+    .find({ payment_status: "paid" })
+    .toArray();
+  const totalRevenue = paidDocs.reduce(
+    (sum, doc) => sum + mapTransaction(doc).amount,
+    0,
+  );
+
+  res.send({ transactions, totalRevenue });
+});
+
+// overview data for admin dashboard (stats + recent transactions)
+app.get("/admin-overview", async (req, res) => {
+  // count users
+  const totalUsers = await users.countDocuments();
+  const totalVendors = await users.countDocuments({
+    role: "vendor",
+  });
+  const totalCustomers = await users.countDocuments({
+    role: "customer",
+  });
+
+  // count menu items
+  const totalMenuItems = await menuItems.countDocuments();
+  const pendingMenuItems = await menuItems.countDocuments({
+    status: "pending",
+  });
+
+  // count payments
+  const totalTransactions = await payment.countDocuments();
+
+  // last 5 transactions (newest first)
+  const recentDocs = await payment
+    .find()
+    .sort({ _id: -1 })
+    .limit(5)
+    .toArray();
+  const recentTransactions = recentDocs.map(mapTransaction);
+
+  res.send({
+    stats: {
+      users: totalUsers,
+      vendors: totalVendors,
+      customers: totalCustomers,
+      menuItems: totalMenuItems,
+      pendingItems: pendingMenuItems,
+      transactions: totalTransactions,
+    },
+    recentTransactions,
+  });
+});
+
 //update users field
 app.patch("/update-user", async (req, res) => {
   const { id } = req.query;
@@ -363,6 +564,43 @@ app.get("/orderItems", async (req, res) => {
 
   const result = await orders.find(filter).toArray();
   res.send(result);
+});
+
+// overview data for customer dashboard
+app.get("/customer-overview", async (req, res) => {
+  const { customerId } = req.query;
+
+  if (!customerId) {
+    res.send({ message: "customerId is required" });
+    return;
+  }
+
+  // order counts
+  const total = await orders.countDocuments({ customerId });
+  const pending = await orders.countDocuments({
+    customerId,
+    status: "pending",
+  });
+  const accepted = await orders.countDocuments({
+    customerId,
+    status: "accepted",
+  });
+  const rejected = await orders.countDocuments({
+    customerId,
+    status: "rejected",
+  });
+
+  // latest order (newest first)
+  const latest = await orders
+    .find({ customerId })
+    .sort({ createdAt: -1 })
+    .limit(1)
+    .toArray();
+
+  res.send({
+    stats: { total, pending, accepted, rejected },
+    latestOrder: latest[0] || null,
+  });
 });
 
 app.listen(port, () => {
