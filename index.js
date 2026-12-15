@@ -333,7 +333,7 @@ app.get(
 
     const filter = {};
 
-    if (vendorId !== "undefiend") {
+    if (vendorId !== "undefined") {
       filter.vendorId = vendorId;
     }
 
